@@ -3,8 +3,6 @@
 Provides tools for installing skills.
 """
 
-# ruff: noqa: PLR0911
-
 from __future__ import annotations
 
 import logging

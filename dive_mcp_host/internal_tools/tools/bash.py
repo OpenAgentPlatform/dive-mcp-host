@@ -4,9 +4,8 @@ This module provides the bash tool for executing shell commands with
 built-in safety features including write command detection and elicitation.
 """
 
-# ruff: noqa: E501, PLR0911, PLR2004, S105
+# ruff: noqa: E501, PLR2004, S105
 # E501: Line too long - tool descriptions require specific formatting
-# PLR0911: Many return statements needed for complex control flow
 # PLR2004: Magic values are intentional truncation limits
 # S105: password_prompt is not a hardcoded password, it's a prompt message
 

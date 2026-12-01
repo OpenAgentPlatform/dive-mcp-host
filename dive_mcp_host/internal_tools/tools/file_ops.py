@@ -3,9 +3,8 @@
 This module provides read_file and write_file tools for filesystem operations.
 """
 
-# ruff: noqa: PLR0911, PLR2004
+# ruff: noqa: PLR2004
 # E501: Line too long - tool descriptions require specific formatting
-# PLR0911: Many return statements needed for complex control flow
 # PLR2004: Magic values are intentional truncation limits
 
 from __future__ import annotations

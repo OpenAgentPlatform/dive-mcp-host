@@ -4,9 +4,8 @@ This module provides tools for managing MCP server configuration including
 get_mcp_config, add_mcp_server, reload_mcp_server, and install_mcp_instructions.
 """
 
-# ruff: noqa: E501, PLR0911, PLR2004
+# ruff: noqa: E501, PLR2004
 # E501: Line too long - tool descriptions require specific formatting
-# PLR0911: Many return statements needed for complex control flow
 # PLR2004: Magic values are intentional (HTTP status codes, limits)
 
 from __future__ import annotations

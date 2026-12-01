@@ -4,9 +4,8 @@ This module provides the request_confirmation tool for requesting
 user approval before performing installation actions.
 """
 
-# ruff: noqa: E501, PLR0911
+# ruff: noqa: E501
 # E501: Line too long - tool descriptions require specific formatting
-# PLR0911: Many return statements needed for complex control flow
 
 from __future__ import annotations
 

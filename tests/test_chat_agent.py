@@ -88,4 +88,3 @@ def test_drop_empty_messages_keeps_last_empty_ai_message_chunk():
     chunk = AIMessageChunk(content="", chunk_position="last")
 
     assert drop_empty_messages.invoke([chunk]) == [chunk]
-
