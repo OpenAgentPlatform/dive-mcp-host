@@ -1,5 +1,8 @@
+import threading
 import time
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
@@ -8,6 +11,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from mcp.types import Icon, InitializeResult
 
+from dive_mcp_host.host.errors import LogBufferNotFoundError
 from dive_mcp_host.host.tools.echo import (
     ECHO_DESCRIPTION,
     ELICIT_DESCRIPTION,
@@ -421,6 +425,31 @@ def test_tools_cache_after_update(test_client):
     assert first_time == confirm
 
 
+@contextmanager
+def _notify_on_log_buffer_not_found(app: DiveHostAPI) -> Iterator[threading.Event]:
+    """Yield an event set once a log stream fails to find its log buffer.
+
+    Tests that add a server while a log stream is waiting for it wait on
+    this event first, so the stream is guaranteed to emit STREAMING_ERROR
+    before the server registers.
+    """
+    log_manager = app.dive_host["default"].log_manager
+    original = log_manager.listen_log
+    not_found = threading.Event()
+
+    @asynccontextmanager
+    async def listen_log(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+        try:
+            async with original(*args, **kwargs) as listener:
+                yield listener
+        except LogBufferNotFoundError:
+            not_found.set()
+            raise
+
+    with patch.object(log_manager, "listen_log", listen_log):
+        yield not_found
+
+
 def test_stream_logs_notfound(test_client: tuple[TestClient, DiveHostAPI]):
     """Test stream_logs function with not found server."""
     client, _ = test_client
@@ -438,10 +467,10 @@ def test_stream_logs_notfound(test_client: tuple[TestClient, DiveHostAPI]):
 
 def test_stream_logs_notfound_wait(test_client: tuple[TestClient, DiveHostAPI]):
     """Test stream_logs before log buffer is registered."""
-    client, _ = test_client
+    client, app = test_client
 
-    def update_tools():
-        time.sleep(2)
+    def update_tools(not_found: threading.Event):
+        assert not_found.wait(timeout=30)
         response = client.post(
             "/api/config/mcpserver",
             json={
@@ -461,14 +490,17 @@ def test_stream_logs_notfound_wait(test_client: tuple[TestClient, DiveHostAPI]):
         )
         assert response.status_code == status.HTTP_200_OK
 
-    with ThreadPoolExecutor(1) as executor:
-        executor.submit(update_tools)
+    with (
+        _notify_on_log_buffer_not_found(app) as not_found,
+        ThreadPoolExecutor(1) as executor,
+    ):
+        update = executor.submit(update_tools, not_found)
         response = client.post(
             "/api/tools/logs/stream",
             json={
                 "names": ["missing_server"],
                 "stop_on_notfound": False,
-                "max_retries": 10,
+                "max_retries": 20,
                 "stream_until": "running",
             },
         )
@@ -480,6 +512,7 @@ def test_stream_logs_notfound_wait(test_client: tuple[TestClient, DiveHostAPI]):
 
             data = LogMsg.model_validate_json(content)
             responses.append(data)
+        update.result()
 
         assert len(responses) >= 3
         # Final event must be the successful transition to RUNNING.
@@ -505,9 +538,10 @@ def test_stream_logs_notfound_wait(test_client: tuple[TestClient, DiveHostAPI]):
 
 def test_stream_logs_name_with_slash(test_client: tuple[TestClient, DiveHostAPI]):
     """Test stream_logs before log buffer is registered."""
-    client, _ = test_client
+    client, app = test_client
 
-    def update_tools():
+    def update_tools(not_found: threading.Event):
+        assert not_found.wait(timeout=30)
         response = client.post(
             "/api/config/mcpserver",
             json={
@@ -527,14 +561,17 @@ def test_stream_logs_name_with_slash(test_client: tuple[TestClient, DiveHostAPI]
         )
         assert response.status_code == status.HTTP_200_OK
 
-    with ThreadPoolExecutor(1) as executor:
-        executor.submit(update_tools)
+    with (
+        _notify_on_log_buffer_not_found(app) as not_found,
+        ThreadPoolExecutor(1) as executor,
+    ):
+        update = executor.submit(update_tools, not_found)
         response = client.post(
             "/api/tools/logs/stream",
             json={
                 "names": ["name/with/slash"],
                 "stop_on_notfound": False,
-                "max_retries": 5,
+                "max_retries": 20,
                 "stream_until": "running",
             },
         )
@@ -546,6 +583,7 @@ def test_stream_logs_name_with_slash(test_client: tuple[TestClient, DiveHostAPI]
 
             data = LogMsg.model_validate_json(content)
             responses.append(data)
+        update.result()
 
         assert len(responses) >= 3
         assert responses[-1].event == LogEvent.STATUS_CHANGE
