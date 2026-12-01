@@ -26,7 +26,10 @@ from dive_mcp_host.host.agents.agent_factory import (
 )
 from dive_mcp_host.internal_tools.events import InstallerToolLog
 from dive_mcp_host.internal_tools.prompt import get_installer_system_prompt
-from dive_mcp_host.internal_tools.runtime import get_httpd_base_url
+from dive_mcp_host.internal_tools.runtime import (
+    get_httpd_auth_headers,
+    get_httpd_base_url,
+)
 from dive_mcp_host.internal_tools.tools.common import check_aborted
 
 logger = logging.getLogger(__name__)
@@ -365,6 +368,7 @@ async def trigger_mcp_reload(
                 response = await client.post(
                     f"{httpd_base_url}/api/config/mcpserver",
                     json=payload,
+                    headers=get_httpd_auth_headers(),
                     timeout=30.0,
                 )
                 if response.status_code == 200:
@@ -472,6 +476,7 @@ async def reload_mcp_server(
             response = await client.post(
                 f"{httpd_base_url}/api/config/mcpserver?force=true",
                 json=payload,
+                headers=get_httpd_auth_headers(),
                 timeout=30.0,
             )
 

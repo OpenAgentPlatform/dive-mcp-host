@@ -89,6 +89,7 @@ class DiveHostAPI(FastAPI):
         self._report_status_file: str | None = None
         self._report_status_fd: int | None = None
         self._oauth_resource_file: str | None = None
+        self._auth_token: str | None = None
 
         self._engine: AsyncEngine | None = None
 
@@ -201,11 +202,13 @@ class DiveHostAPI(FastAPI):
             # Set httpd base URL for installer tools
             if self._listen_ip and self._listen_port:
                 from dive_mcp_host.internal_tools.runtime import (
+                    set_httpd_auth_token,
                     set_httpd_base_url,
                 )
 
                 httpd_url = f"http://{self._listen_ip}:{self._listen_port}"
                 set_httpd_base_url(httpd_url)
+                set_httpd_auth_token(self._auth_token)
                 logger.info("HTTPD base URL set: %s", httpd_url)
 
             logger.info("Server Prepare Complete")
@@ -311,6 +314,10 @@ class DiveHostAPI(FastAPI):
     def set_listen_port(self, port: int) -> None:
         """Set the listen port."""
         self._listen_port = port
+
+    def set_auth_token(self, token: str | None) -> None:
+        """Set the bearer token the HTTP API requires."""
+        self._auth_token = token
 
     def set_oauth_resource_file(self, template_path: str | None) -> None:
         """Set the OAuth resource file path."""
