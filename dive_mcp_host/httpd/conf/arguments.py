@@ -114,6 +114,14 @@ class Arguments(BaseModel):
         )
     )
 
+    auth_token_stdin: bool = Field(
+        default=False,
+        description=(
+            "Read the API bearer token from the first line of stdin. "
+            "All HTTP requests must then send `Authorization: Bearer <token>`."
+        ),
+    )
+
     @model_validator(mode="after")
     def rewrite_default_path(self) -> Self:
         """Rewrite default config file path according to working directory."""
