@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import os
 from typing import Annotated
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from langchain_core.runnables import RunnableConfig  # noqa: TC002
@@ -29,6 +31,50 @@ from dive_mcp_host.internal_tools.events import InstallerToolLog
 from dive_mcp_host.internal_tools.tools.common import check_aborted
 
 logger = logging.getLogger(__name__)
+
+
+def _ip_blocked(raw: str) -> bool:
+    ip = ipaddress.ip_address(raw)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not ip.is_global
+
+
+async def _assert_public_http_url(url: str) -> None:
+    """Reject non-http(s) URLs and hosts that resolve to a non-public address."""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("Only http and https URLs are allowed")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = await asyncio.getaddrinfo(parsed.hostname, port)
+    except OSError as exc:
+        raise ValueError(f"Failed to resolve host: {exc}") from exc
+    if not infos:
+        raise ValueError("Host did not resolve")
+    for info in infos:
+        if _ip_blocked(info[4][0]):
+            raise ValueError("Refusing to fetch a loopback, link-local, or private address")
+
+
+async def _request_public(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """Fetch `url`, re-checking every redirect target before following it."""
+    current = url
+    for _ in range(5):
+        await _assert_public_http_url(current)
+        response = await client.request(method, current, headers=headers or None)
+        if not response.is_redirect:
+            return response
+        location = response.headers.get("location")
+        if not location:
+            return response
+        current = urljoin(str(response.url), location)
+    raise ValueError("Too many redirects")
 
 
 @tool(
@@ -82,10 +128,9 @@ async def fetch(
         if user_agent and "User-Agent" not in request_headers:
             request_headers["User-Agent"] = user_agent
 
-        async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
-            # Create a task for the request
+        async with httpx.AsyncClient(follow_redirects=False, timeout=30.0) as client:
             request_task = asyncio.create_task(
-                client.request(method, url, headers=request_headers or None)
+                _request_public(client, method, url, request_headers)
             )
 
             # Wait for either the request to complete or abort signal
@@ -126,7 +171,7 @@ async def fetch(
                 # For binary content, just return a summary
                 result = f"Binary content ({content_type}), size: {len(response.content)} bytes"
 
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, ValueError) as e:
         result = f"Error fetching {url}: {e}"
 
     return result
