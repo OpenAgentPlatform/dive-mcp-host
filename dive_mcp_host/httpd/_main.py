@@ -4,6 +4,7 @@ Support Restful API and websocket.
 """
 
 import socket
+import sys
 from logging.config import dictConfig
 from pathlib import Path
 
@@ -15,9 +16,25 @@ from dive_mcp_host.httpd.conf.arguments import Arguments
 from dive_mcp_host.httpd.conf.httpd_service import ConfigLocation, ServiceManager
 
 
+def read_auth_token_from_stdin() -> str:
+    """Read the API bearer token from the first line of stdin.
+
+    Exits the process with status 1 on EOF or an empty token.
+    """
+    token = sys.stdin.readline().strip()
+    if not token:
+        print(  # noqa: T201
+            "dive_httpd: --auth_token_stdin is set but no token was read from stdin",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return token
+
+
 def main() -> None:
     """Dive MCP Host HTTPD entrypoint."""
     args = Arguments.parse_args()
+    auth_token = read_auth_token_from_stdin() if args.auth_token_stdin else None
 
     service_config_manager = ServiceManager(str(args.httpd_config))
     service_config_manager.initialize()
@@ -64,7 +81,7 @@ def main() -> None:
             "handlers"
         ].append("rotate")
 
-    app = create_app(service_config_manager)
+    app = create_app(service_config_manager, auth_token=auth_token)
     app.set_status_report_info(
         listen=args.listen,
         report_status_file=str(args.report_status_file)
